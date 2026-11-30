@@ -47,8 +47,7 @@ enum class SceneType : uint8_t {
 
 struct ShieldState {
   Direction direction = Direction::None;
-  Rectangle lastPosition = { -1, -1 };
-  Rectangle currentPosition{ 0, 0 };
+  Rectangle position = { 0, 0 };
 };
 
 struct Bullet {
@@ -130,8 +129,14 @@ const int shieldOffsetFromPlayer = 6;
 const int shieldSizeX = 2;
 const int shieldSizeY = 10;
 
-unsigned long lastUpdate = 0;
-const int updateInterval = 32;
+// EEPROM save slots
+const int EEPROM_difficulty = 0;
+
+unsigned long lastBulletUpdate = 0;
+const int bulletUpdateInterval = 32;
+
+unsigned long lastControlsUpdate = 0;
+const int controlsUpdateInterval = 32;
 
 // last new bullet spawned
 unsigned long lastBullet;
@@ -152,7 +157,7 @@ SceneType currentScene = SceneType::MainMenu;
 Difficulty currentDifficulty = Difficulty::Medium;
 
 // self explanatory
-bool healthHasChanged = false;
+bool healthHasChanged = true;
 
 volatile int32_t speedMultiplier = 1;
 
@@ -170,8 +175,12 @@ int health = 10;
 uint32_t currentScore = 0;     // current score for player
 bool scoreHasChanged = false;  // flag for when the score changes, and drawing a new counter is needed
 
-// The current position (and bounding box) of the player shield, and a bool determining if it is currently active or not
+// The current position (and bounding box) of the player shield, with a direction
 ShieldState currentShieldState{};
+// The last shield state before the current one
+ShieldState lastShieldState{};
+bool shieldStateChanged = false;
+
 Direction lastJoystickDirection = Direction::None;
 
 
@@ -386,49 +395,51 @@ void clearOldSpritesFromScreen() {
   }
   deletedBullets.Clear();
   // Remove old shield
-  if (currentShieldState.lastPosition != currentShieldState.currentPosition) {
-    drawRectangle(currentShieldState.lastPosition, SoftwareColor::Black);
+  if (shieldStateChanged && lastShieldState.direction != Direction::None) {
+    shieldStateChanged = false;
+    drawRectangle(lastShieldState.position, SoftwareColor::Black);
   }
   // The player cannot move so no need to un-draw that
 }
 
 void processJoystickInput(Direction joystickDirection) {
   // save last shield position. Its ok if they are the same
-  currentShieldState.lastPosition = currentShieldState.currentPosition;
+  lastShieldState = currentShieldState;
+  shieldStateChanged = true;
   switch (joystickDirection) {
-    // Set the shield bounding box, calculate the exact coordinates where it should appear and draw it on the screen
+    // Set the shield position depending on the sprite bounding box
     case Direction::Left:
-      {
-        int x = (heartDrawPosX)-shieldOffsetFromPlayer * pixel_multiplier;
-        int y = (heartDrawPosY)-shieldSizeY / 2;
-        currentShieldState.currentPosition = shieldVertical.GetBoundingBox(x, y);
-        break;
-      }
+    {
+      int x = (heartDrawPosX)-shieldOffsetFromPlayer * pixel_multiplier;
+      int y = (heartDrawPosY)-shieldSizeY / 2;
+      currentShieldState.position = shieldVertical.GetBoundingBox(x, y);
+      break;
+    }
     case Direction::Right:
-      {
-        int x = (heartDrawPosX + heartSizeX * pixel_multiplier) + shieldOffsetFromPlayer * pixel_multiplier - shieldSizeX * pixel_multiplier;
-        int y = (heartDrawPosY)-shieldSizeY / 2;
-        currentShieldState.currentPosition = shieldVertical.GetBoundingBox(x, y);
-        break;
-      }
+    {
+      int x = (heartDrawPosX + heartSizeX * pixel_multiplier) + shieldOffsetFromPlayer * pixel_multiplier - shieldSizeX * pixel_multiplier;
+      int y = (heartDrawPosY)-shieldSizeY / 2;
+      currentShieldState.position = shieldVertical.GetBoundingBox(x, y);
+      break;
+    }
     case Direction::Up:
-      {
-        int x = (heartDrawPosX)-shieldSizeX * pixel_multiplier / 2;
-        int y = (heartDrawPosY)-shieldOffsetFromPlayer * pixel_multiplier;
-        currentShieldState.currentPosition = shieldHorizontal.GetBoundingBox(x, y);
-        break;
-      }
+    {
+      int x = (heartDrawPosX)-shieldSizeX * pixel_multiplier / 2;
+      int y = (heartDrawPosY)-shieldOffsetFromPlayer * pixel_multiplier;
+      currentShieldState.position = shieldHorizontal.GetBoundingBox(x, y);
+      break;
+    }
     case Direction::Down:
-      {
-        int x = (heartDrawPosX)-shieldSizeX * pixel_multiplier / 2;
-        int y = (heartDrawPosY + heartSizeY * pixel_multiplier) + shieldOffsetFromPlayer * pixel_multiplier - shieldSizeX * pixel_multiplier;
-        currentShieldState.currentPosition = shieldHorizontal.GetBoundingBox(x, y);
-        break;
-      }
+    {
+      int x = (heartDrawPosX)-shieldSizeX * pixel_multiplier / 2;
+      int y = (heartDrawPosY + heartSizeY * pixel_multiplier) + shieldOffsetFromPlayer * pixel_multiplier - shieldSizeX * pixel_multiplier;
+      currentShieldState.position = shieldHorizontal.GetBoundingBox(x, y);
+      break;
+    }
     case Direction::None:
-      {
-        break;
-      }
+    {
+      break;
+    }
   }
   currentShieldState.direction = joystickDirection;
 }
@@ -555,18 +566,18 @@ MenuItem mainMenuOptions[3]{
 
 void diffMenuEasyOnClick() {
   currentDifficulty = Difficulty::Easy;
-  EEPROM.put(0, currentDifficulty);
+  EEPROM.put(EEPROM_difficulty, currentDifficulty);
   switchScene(SceneType::MainMenu);
 }
 
 void diffMenuMediumOnClick() {
   currentDifficulty = Difficulty::Medium;
-  EEPROM.put(0, currentDifficulty);
+  EEPROM.put(EEPROM_difficulty, currentDifficulty);
   switchScene(SceneType::MainMenu);
 }
 void diffMenuHardOnClick() {
   currentDifficulty = Difficulty::Hard;
-  EEPROM.put(0, currentDifficulty);
+  EEPROM.put(EEPROM_difficulty, currentDifficulty);
   switchScene(SceneType::MainMenu);
 }
 
@@ -611,8 +622,8 @@ void InitIngameScene() {
   // Reset generic gamestate variables
   speedMultiplier = 1;
   currentScore = 0;
-  healthHasChanged = false;
-  scoreHasChanged = false;
+  healthHasChanged = true; // start true so it will render it at the start
+  scoreHasChanged = true;
   currentShieldState = {};
   lastJoystickDirection = Direction::None;
   bullets.Clear();
@@ -695,11 +706,11 @@ void drawSpritesToScreen() {
   switch (shield.direction) {
     case Direction::Left:
     case Direction::Right:
-      drawSprite(shield.currentPosition.topLeftCorner.x, shield.currentPosition.topLeftCorner.y, shieldVertical);
+      drawSprite(shield.position.topLeftCorner.x, shield.position.topLeftCorner.y, shieldVertical);
       break;
     case Direction::Up:
     case Direction::Down:
-      drawSprite(shield.currentPosition.topLeftCorner.x, shield.currentPosition.topLeftCorner.y, shieldHorizontal);
+      drawSprite(shield.position.topLeftCorner.x, shield.position.topLeftCorner.y, shieldHorizontal);
       break;
     case Direction::None:
       break;
@@ -820,11 +831,9 @@ void ingameLoop() {
   // game loop
   while (currentScene == SceneType::Ingame) {
 
-    // Check if it's time for a game state update
-    int miliseconds = millis();
-    if (miliseconds - lastUpdate >= updateInterval) {
-      lastUpdate = miliseconds;
-
+    unsigned long miliseconds = millis();
+    // Check if it's time for a controls (joystick) update, and shift the shield accordingly
+    if (miliseconds - lastControlsUpdate >= controlsUpdateInterval) {
       // Get direction of the joystick
       Direction joystickDirection = getJoystickDirection();
 
@@ -832,6 +841,11 @@ void ingameLoop() {
         lastJoystickDirection = joystickDirection;
         processJoystickInput(joystickDirection);
       }
+    }
+    // Check if it's time for a bullet update
+    if (miliseconds - lastBulletUpdate >= bulletUpdateInterval) {
+      lastBulletUpdate = miliseconds;
+
       //spawns new bullet after millis exceeds bulletrate. assign direction, type and array to it
       if (miliseconds - lastBullet >= bulletRate) {
         BulletDirection bulletDirection = BulletDirection(random(0, 4));
@@ -847,7 +861,7 @@ void ingameLoop() {
         const Sprite<bulletSizeX, bulletSizeY>& bulletSprite = GetBulletTypeSprite(bullet.type);
         Rectangle bulletBoundingBox = bulletSprite.GetBoundingBox(bullet.position.x, bullet.position.y);
 
-        bool collidesWithShield = currentShieldState.direction != Direction::None && bulletBoundingBox.RectCollisionCheck(currentShieldState.currentPosition);
+        bool collidesWithShield = currentShieldState.direction != Direction::None && bulletBoundingBox.RectCollisionCheck(currentShieldState.position);
         if (collidesWithShield) {
           onShieldHit(bullet, i);
           continue;
@@ -872,6 +886,7 @@ void ingameLoop() {
       // Draw the hp amount
       displayHealth();
     }
+    // Check player health
     if (health <= 0) {
       switchScene(SceneType::GameOver);
     }
@@ -905,7 +920,17 @@ void setup() {
   pinMode(SEL_PIN, INPUT_PULLUP);
 
   // get the saved difficulty value (this depends on which difficulty you chose last)
-  EEPROM.get(0, currentDifficulty);
+  EEPROM.get(EEPROM_difficulty, currentDifficulty);
+  // Default difficulty to medium incase there are some previous garbage data which does not map to a difficulty
+  switch(currentDifficulty) {
+    case Difficulty::Easy:
+    case Difficulty::Medium:
+    case Difficulty::Hard:
+      break;
+    default:
+      currentDifficulty = Difficulty::Medium;
+      break;
+  }
   // Start the display
   tft.begin();
 
@@ -916,7 +941,7 @@ void setup() {
 }
 
 void loop() {
-  // State machine keeping track of which scene we're in, and dispatching the appropriate logic
+  // State machine keeping track of which scene we're in, and dispatching the appropriate logic. The current scene may change inside one of these functions
   switch(currentScene) {
     case SceneType::MainMenu:
       mainMenuLoop();

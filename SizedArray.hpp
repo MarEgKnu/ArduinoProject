@@ -7,7 +7,7 @@ public:
 	T _data[MaxSize] = {}; // The underlying array
 
 //public:
-	// Add item to the front of the array. Muust check if there is available size left before calling
+	// Add item to the front of the array. Must check if there is available size left before calling
 	void PushBack(const T& item) {
 			_data[_sizeUsed] = item;
 			_sizeUsed++;
