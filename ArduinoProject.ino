@@ -161,13 +161,16 @@ bool healthHasChanged = true;
 
 volatile int32_t speedMultiplier = 1;
 
-int speedMultIncrease = 0.1;
-int speedIncreaseTime = 4 * 1000 * 1000; // x sec in microseconds
+int speedMultIncrease = 0.1; // How much speed do the bullets get per timer interupt? May be changed by difficulty (scales linearly)
+const int speedIncreaseTime = 4 * 1000 * 1000; // x sec in microseconds. How often does the timer interupt trigger to increase speed of the bullets?
 
 //container to keep track of active bullets.
 EntityContainer<Bullet, 8> bullets = {};
-// array of bullets to be deleted (removed from the screen)
+// array of bullets to be deleted (removed from the screen). They are added to this array when they become inactive (hits something)
 SizedArray<Bullet, 8> deletedBullets = {};
+
+// Keeps track of the cycle of directions a bullet may spawn from, so that the spawn direction works in a "round-robin" way to ensure that it is not possible all bullets spawn in the same direction
+SizedArray<BulletDirection, 4> bulletSpawnCycle = {};
 
 // how many hits the player can take. can be changed from menu eventually
 int health = 10;
@@ -295,7 +298,7 @@ Direction getJoystickDirection() {
 }
 
 BulletType generateBulletType() {
-  int weight = random(0, totalBulletWeights - 1);
+  int weight = random(0, totalBulletWeights);
   uint8_t weightTest = bulletWeights[uint8_t(BulletType::Normal)];
   if(weight < weightTest) {
     return BulletType::Normal;
@@ -311,6 +314,19 @@ BulletType generateBulletType() {
   else {
     return BulletType::NoBlock;
   }
+}
+
+BulletDirection generateBulletSpawnDirection() {
+  // If we are at the end of a cycle, repopulate it with all directions
+  if(bulletSpawnCycle.Size() == 0) {
+    bulletSpawnCycle.PushBack(BulletDirection::Left);
+    bulletSpawnCycle.PushBack(BulletDirection::Right);
+    bulletSpawnCycle.PushBack(BulletDirection::Up);
+    bulletSpawnCycle.PushBack(BulletDirection::Down);
+  }
+  long indx = random(0, bulletSpawnCycle.Size());
+  BulletDirection out = bulletSpawnCycle.PopIndex(indx);
+  return out;
 }
 
 void onPlayerHit(const Bullet& bullet, uint8_t bulletIndex) {
@@ -628,24 +644,27 @@ void InitIngameScene() {
   lastJoystickDirection = Direction::None;
   bullets.Clear();
   deletedBullets.Clear();
+  //Setup the spawn cycle to hold all 4 directions at the start
+  bulletSpawnCycle.Clear();
+  bulletSpawnCycle.PushBack(BulletDirection::Left);
+  bulletSpawnCycle.PushBack(BulletDirection::Right);
+  bulletSpawnCycle.PushBack(BulletDirection::Up);
+  bulletSpawnCycle.PushBack(BulletDirection::Down);
   // Reset game variables dependent on difficulty to the current difficulty
   switch(currentDifficulty) {
   case Difficulty::Easy:
     bulletRate = 1000;
     speedMultIncrease = 0.05;
-    speedIncreaseTime = 6 * 1000 * 1000; // x sec in microseconds
     health = 15;
     break;
   case Difficulty::Medium:
     bulletRate = 750;
     speedMultIncrease = 0.1;
-    speedIncreaseTime = 4 * 1000 * 1000; // x sec in microseconds
     health = 10;
     break;
   case Difficulty::Hard:
     bulletRate = 500;
     speedMultIncrease = 0.15;
-    speedIncreaseTime = 3 * 1000 * 1000; // x sec in microseconds
     health = 6;
     break;
   }
@@ -848,7 +867,7 @@ void ingameLoop() {
 
       //spawns new bullet after millis exceeds bulletrate. assign direction, type and array to it
       if (miliseconds - lastBullet >= bulletRate) {
-        BulletDirection bulletDirection = BulletDirection(random(0, 4));
+        BulletDirection bulletDirection = generateBulletSpawnDirection();
         BulletType type = generateBulletType();
         // If not enough space, it will not insert it
         bullets.Add(InitBullet(bulletDirection, type));

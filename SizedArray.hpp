@@ -18,7 +18,14 @@ public:
 		T out = _data[_sizeUsed];
 		_data[_sizeUsed] = T{};
 		return out;
-		
+	}
+	// Pops the item at the specified index by swapping places with the front element and then popping
+	// Index must not be >= Size(), and Size() must not be zero
+	T PopIndex(uint8_t index) {
+		T temp = _data[index];
+		_data[index] = _data[Size() - 1];
+		_data[Size() - 1] = temp;
+		return PopBack();
 	}
 	// Gets the currently used size
 	uint8_t Size() const {
