@@ -39,7 +39,7 @@ enum class BulletType : uint8_t {
 enum class SceneType : uint8_t {
   MainMenu,
   DifficultyMenu,
-  LeaderboardMenu,
+  Leaderboard,
   Ingame,
   GameOver
 };
@@ -129,8 +129,11 @@ const int shieldOffsetFromPlayer = 6;
 const int shieldSizeX = 2;
 const int shieldSizeY = 10;
 
-// EEPROM save slots
-const int EEPROM_difficulty = 0;
+// EEPROM save slot offset
+const int EEPROMOffset = 0;
+
+// max slots available for display on the leaderboard
+const int leaderboardSlots = 8;
 
 unsigned long lastBulletUpdate = 0;
 const int bulletUpdateInterval = 32;
@@ -139,7 +142,7 @@ unsigned long lastControlsUpdate = 0;
 const int controlsUpdateInterval = 32;
 
 // last new bullet spawned
-unsigned long lastBullet;
+unsigned long lastBullet = 0;
 
 // speed of bullet spawn and bullet speed (we use interrupt to tweak this)
 int bulletRate = 750;
@@ -147,6 +150,8 @@ int bulletRate = 750;
 const int frameRate = 30;
 const int msPerFrame = 1000 / frameRate;
 unsigned long lastFrame = 0;
+
+const uint64_t correctSaveChecksum = 0xAF901D4A1C8F10B5; // The save data checksum must match this magic constant, if not it is considered corrupted/not valid
 
 //Gamestate variables
 
@@ -172,7 +177,10 @@ SizedArray<Bullet, 8> deletedBullets = {};
 // Keeps track of the cycle of directions a bullet may spawn from, so that the spawn direction works in a "round-robin" way to ensure that it is not possible all bullets spawn in the same direction
 SizedArray<BulletDirection, 4> bulletSpawnCycle = {};
 
-// how many hits the player can take. can be changed from menu eventually
+// Leaderboard of high scores
+SizedArray<uint32_t, leaderboardSlots> leaderboard = {};
+
+// how many hits the player can take. May be modified by difficulty
 int health = 10;
 
 uint32_t currentScore = 0;     // current score for player
@@ -271,6 +279,47 @@ Sprite<shieldSizeX, shieldSizeY> shieldVertical = {
 };
 
 Sprite<shieldSizeY, shieldSizeX> shieldHorizontal = shieldVertical.GetRotatedSprite();
+
+
+// Saves saved data into EEPROM
+void EEPROMSave() {
+  int idx = EEPROMOffset;
+  EEPROM.put(idx, correctSaveChecksum);
+  idx += sizeof(correctSaveChecksum);
+  EEPROM.put(idx, currentDifficulty);
+  idx += sizeof(currentDifficulty);
+  EEPROM.put(idx, leaderboard);
+  idx += sizeof(leaderboard);
+}
+// Loads saved data into EEPROM. Does not load if checksum mismatch
+void EEPROMLoad() {
+  int idx = EEPROMOffset;
+  uint64_t checksum;
+  EEPROM.get(idx, checksum);
+  if(checksum == correctSaveChecksum) {
+    idx += sizeof(correctSaveChecksum);
+    EEPROM.get(idx, currentDifficulty);
+    idx += sizeof(currentDifficulty);
+    EEPROM.get(idx, leaderboard);
+    idx += sizeof(leaderboard);
+  }
+}
+
+void addLeaderboardEntry(uint32_t score) {
+  // incase it's empty, just append it directly
+  if(leaderboard.IsEmpty()) {
+    leaderboard.PushBack(score);
+  }
+  // otherwise, find the first element which is smaller or equal to the score and insert it at that position
+  else {
+    for(uint8_t i = 0; i < leaderboard.Size();i++) {
+      if(score >= leaderboard[i]) {
+        leaderboard.InsertAt(i, score);
+        break;
+      }
+    }
+  }
+}
 
 void onTimerTrigger() {
   if(currentScene == SceneType::Ingame) {
@@ -500,7 +549,6 @@ struct Menu {
     options[cursorPosition].onClick();
   }
   void OnJoystickMove(Direction direction) {
-    Serial.println(uint8_t(direction));
     if(direction != lastJoystickDirection) {
       lastJoystickDirection = direction;
       if (direction == Direction::Up) {
@@ -571,7 +619,7 @@ void mainMenuDifficultyOnClick() {
   switchScene(SceneType::DifficultyMenu);
 }
 void mainMenuLeaderboardOnClick() {
-
+  switchScene(SceneType::Leaderboard);
 }
 // menu screen items
 MenuItem mainMenuOptions[3]{
@@ -580,20 +628,29 @@ MenuItem mainMenuOptions[3]{
   {"Leaderboard", mainMenuLeaderboardOnClick }
 };
 
+
+void LeaderboardBackOnClick() {
+  switchScene(SceneType::MainMenu);
+}
+// menu screen items
+MenuItem leaderboardOptions[1]{
+  {"Go back", LeaderboardBackOnClick },
+};
+
 void diffMenuEasyOnClick() {
   currentDifficulty = Difficulty::Easy;
-  EEPROM.put(EEPROM_difficulty, currentDifficulty);
+  EEPROM.put(EEPROMOffset, currentDifficulty);
   switchScene(SceneType::MainMenu);
 }
 
 void diffMenuMediumOnClick() {
   currentDifficulty = Difficulty::Medium;
-  EEPROM.put(EEPROM_difficulty, currentDifficulty);
+  EEPROM.put(EEPROMOffset, currentDifficulty);
   switchScene(SceneType::MainMenu);
 }
 void diffMenuHardOnClick() {
   currentDifficulty = Difficulty::Hard;
-  EEPROM.put(EEPROM_difficulty, currentDifficulty);
+  EEPROM.put(EEPROMOffset, currentDifficulty);
   switchScene(SceneType::MainMenu);
 }
 
@@ -621,6 +678,11 @@ MenuItem gameOverOptions[2] = {
 Menu mainMenu(
   mainMenuOptions,
   sizeof(mainMenuOptions) / sizeof(mainMenuOptions[0])
+);
+
+Menu leaderboardMenu(
+  leaderboardOptions,
+  sizeof(leaderboardOptions) / sizeof(leaderboardOptions[0])
 );
 
 Menu difficultyMenu(
@@ -679,8 +741,31 @@ void InitDifficultyMenuScene() {
   difficultyMenu.InitMenu();
 }
 void InitLeaderboardMenuScene() {
-  // TODO
+  tft.setTextSize(2);
+  // draw each item of the leaderboard to the right
+  for(int idx = 0; idx < leaderboard.Size();idx++) {
+    static char strResult[32]; // 32 chars should be more than enough for this
+    // use custom postfix (eg. "1st", "2nd", "3rd" depending on the index)
+    switch(idx) {
+      case 0:
+        sprintf(strResult, "1st: %d", leaderboard[idx]);
+        break;
+      case 1:
+        sprintf(strResult, "2nd: %d", leaderboard[idx]);
+        break;
+      case 2:
+        sprintf(strResult, "3rd: %d", leaderboard[idx]);
+        break;
+      default:
+        sprintf(strResult, "%dth: %d", idx + 1, leaderboard[idx]);
+        break;
+    }
+    tft.setCursor(160, 16 + (idx * 26));
+    tft.print(strResult);
+  }
+  leaderboardMenu.InitMenu();
 }
+
 void InitGameOverScene() {
   // draw the "Dead" text
   tft.setCursor(140, 110);
@@ -700,7 +785,7 @@ void switchScene(SceneType type) {
     case SceneType::DifficultyMenu:
       InitDifficultyMenuScene();
       break;
-    case SceneType::LeaderboardMenu:
+    case SceneType::Leaderboard:
       InitLeaderboardMenuScene();
       break;
     case SceneType::Ingame:
@@ -907,12 +992,15 @@ void ingameLoop() {
     }
     // Check player health
     if (health <= 0) {
+      // add leaderboard entry, and save it to EEPROM
+      addLeaderboardEntry(currentScore);
+      EEPROMSave();
       switchScene(SceneType::GameOver);
     }
   }
 }
 void gameOverLoop() {
-  //menu screen
+
   while (currentScene == SceneType::GameOver) {
     gameOverMenu.DisplayMenu();
     Direction joystickDirection = getJoystickDirection();
@@ -921,6 +1009,20 @@ void gameOverLoop() {
     int button = digitalRead(SEL_PIN);
     if(button == LOW) {
       gameOverMenu.OnButtonPress();
+    }
+  }
+}
+
+void leaderboardLoop() {
+
+  while (currentScene == SceneType::Leaderboard) {
+    leaderboardMenu.DisplayMenu();
+    Direction joystickDirection = getJoystickDirection();
+    leaderboardMenu.OnJoystickMove(joystickDirection);
+    // The button itself could probably be an interrupt
+    int button = digitalRead(SEL_PIN);
+    if(button == LOW) {
+      leaderboardMenu.OnButtonPress();
     }
   }
 }
@@ -938,8 +1040,8 @@ void setup() {
   pinMode(BuzzerPin, OUTPUT);
   pinMode(SEL_PIN, INPUT_PULLUP);
 
-  // get the saved difficulty value (this depends on which difficulty you chose last)
-  EEPROM.get(EEPROM_difficulty, currentDifficulty);
+  // get the saved EEPROM values (may not load if the checksum mismatches)
+  EEPROMLoad();
   // Default difficulty to medium incase there are some previous garbage data which does not map to a difficulty
   switch(currentDifficulty) {
     case Difficulty::Easy:
@@ -955,6 +1057,7 @@ void setup() {
 
   // Set screen orientation
   tft.setRotation(1);
+
   // We start on the main menu
   switchScene(SceneType::MainMenu);
 }
@@ -968,8 +1071,8 @@ void loop() {
     case SceneType::DifficultyMenu:
       difficultyMenuLoop();
       break;
-    case SceneType::LeaderboardMenu:
-      //InitLeaderboardMenuScene();
+    case SceneType::Leaderboard:
+      leaderboardLoop();
       break;
     case SceneType::Ingame:
       ingameLoop();

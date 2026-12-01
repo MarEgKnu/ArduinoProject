@@ -19,7 +19,7 @@ public:
 		_data[_sizeUsed] = T{};
 		return out;
 	}
-	// Pops the item at the specified index by swapping places with the front element and then popping
+	// Pops the item at the specified index by swapping places with the back element and then popping
 	// Index must not be >= Size(), and Size() must not be zero
 	T PopIndex(uint8_t index) {
 		T temp = _data[index];
@@ -27,13 +27,28 @@ public:
 		_data[Size() - 1] = temp;
 		return PopBack();
 	}
+	// Inserts the item at the given index, shifting all items behind it by one index, increasing size by one. If there isn't any free space, the size stays the same and back element will get popped
+	void InsertAt(uint8_t index, const T& item) {
+		// If we have space for it, increase size by one to accomondate the new item
+		if(_sizeUsed < MaxSize) {
+			Resize(_sizeUsed + 1);
+		}
+		T previousItem = _data[index];
+		_data[index] = item;
+		for(int16_t i = int16_t(index + 1); i < int16_t(_sizeUsed);i++) {
+			// Move the item by one index
+			T tmp = _data[i];
+			_data[i] = previousItem;
+			previousItem = tmp;
+		}
+	}
 	// Gets the currently used size
 	uint8_t Size() const {
 		return _sizeUsed;
 	}
 	// Gets if it is currently empty
 	bool IsEmpty() const {
-		return size() == 0;
+		return _sizeUsed == 0;
 	}
 	// Resizes the array to the specified new size
 	void Resize(uint8_t newSize) {
