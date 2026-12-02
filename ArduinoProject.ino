@@ -149,10 +149,11 @@ const int controlsUpdateInterval = 32;
 // last new bullet spawned
 unsigned long lastBullet = 0;
 
-// speed of bullet spawn and bullet speed (we use interrupt to tweak this)
-int bulletRate = 750;
+// speed of bullet spawn, need this many bullet updates per bullet spawn
+int bulletRate = 23;
+int bulletUpdateCounter = 0;
 // Num frames per second
-const int frameRate = 30;
+const int frameRate = 10;
 const int msPerFrame = 1000 / frameRate;
 unsigned long lastFrame = 0;
 
@@ -719,6 +720,7 @@ void InitIngameScene() {
   // Reset generic gamestate variables
   speedMultiplier = 1;
   currentScore = 0;
+  bulletUpdateCounter = 0;
   healthHasChanged = true; // start true so it will render it at the start
   scoreHasChanged = true;
   currentShieldState = {};
@@ -734,17 +736,17 @@ void InitIngameScene() {
   // Reset game variables dependent on difficulty to the current difficulty
   switch(currentDifficulty) {
   case Difficulty::Easy:
-    bulletRate = 800;
+    bulletRate = 23;
     speedMultIncrease = 0.1;
     health = 15;
     break;
   case Difficulty::Medium:
-    bulletRate = 750;
+    bulletRate = 18;
     speedMultIncrease = 0.2;
     health = 10;
     break;
   case Difficulty::Hard:
-    bulletRate = 600;
+    bulletRate = 14;
     speedMultIncrease = 0.3;
     health = 6;
     break;
@@ -826,6 +828,7 @@ void drawSpritesToScreen() {
     const auto& bullet = bullets.Get(i);
     const auto& bulletSprite = GetBulletTypeSprite(bullet.type);
     drawSprite(bullet.position.x, bullet.position.y, bulletSprite);
+    bullet.lastPosition = bullet.position;
   }
   const auto& shield = currentShieldState;
   // draw shield
@@ -847,7 +850,6 @@ void drawSpritesToScreen() {
 
 void updateBulletPosition(Bullet& bullet) {
   // store last position
-  bullet.lastPosition = bullet.position;
   // Disable interupt while it is reading the variable which it will modify
   noInterrupts();
   uint8_t speed = bulletSpeed[uint8_t(bullet.type)] * speedMultiplier;
@@ -973,12 +975,16 @@ void ingameLoop() {
       lastBulletUpdate = miliseconds;
 
       //spawns new bullet after millis exceeds bulletrate. assign direction, type and array to it
-      if (miliseconds - lastBullet >= bulletRate) {
+      if (bulletRate == bulletUpdateCounter) {
+        bulletUpdateCounter = 0;
         BulletDirection bulletDirection = generateBulletSpawnDirection();
         BulletType type = generateBulletType();
         // If not enough space, it will not insert it
         bullets.Add(InitBullet(bulletDirection, type));
         lastBullet = miliseconds;
+      }
+      else {
+        bulletUpdateCounter++;
       }
       // Bullet position update, and collition checks
       for (int i = 0; i < bullets.Size(); i++) {
