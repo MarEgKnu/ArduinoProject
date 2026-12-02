@@ -58,6 +58,11 @@ struct Bullet {
   bool isActive = false;
 };
 
+struct leaderboardEntry {
+  Difficulty diff;
+  uint32_t score;
+};
+
 const uint8_t bulletWeights[] = {
   50, // Normal
   15, // SlowHighDamage
@@ -151,7 +156,7 @@ const int frameRate = 30;
 const int msPerFrame = 1000 / frameRate;
 unsigned long lastFrame = 0;
 
-const uint64_t correctSaveChecksum = 0xAF901D4A1C8F10B5; // The save data checksum must match this magic constant, if not it is considered corrupted/not valid
+const uint64_t correctSaveChecksum = 0xAF901D4B1C8C10B5; // The save data checksum must match this magic constant, if not it is considered corrupted/not valid
 
 //Gamestate variables
 
@@ -167,7 +172,7 @@ bool healthHasChanged = true;
 volatile int32_t speedMultiplier = 1;
 
 int speedMultIncrease = 0.1; // How much speed do the bullets get per timer interupt? May be changed by difficulty (scales linearly)
-const int speedIncreaseTime = 4 * 1000 * 1000; // x sec in microseconds. How often does the timer interupt trigger to increase speed of the bullets?
+const unsigned long speedIncreaseTime = 4L * 1000L * 1000L; // x sec in microseconds. How often does the timer interupt trigger to increase speed of the bullets?
 
 //container to keep track of active bullets.
 EntityContainer<Bullet, 8> bullets = {};
@@ -178,7 +183,7 @@ SizedArray<Bullet, 8> deletedBullets = {};
 SizedArray<BulletDirection, 4> bulletSpawnCycle = {};
 
 // Leaderboard of high scores
-SizedArray<uint32_t, leaderboardSlots> leaderboard = {};
+SizedArray<leaderboardEntry, leaderboardSlots> leaderboard = {};
 
 // how many hits the player can take. May be modified by difficulty
 int health = 10;
@@ -281,6 +286,20 @@ Sprite<shieldSizeX, shieldSizeY> shieldVertical = {
 Sprite<shieldSizeY, shieldSizeX> shieldHorizontal = shieldVertical.GetRotatedSprite();
 
 
+
+const char* difficultyName(Difficulty diff) {
+  switch(diff) {
+    case Difficulty::Easy:
+      return "ESY";
+    case Difficulty::Medium:
+      return "MED";
+    case Difficulty::Hard:
+      return "HRD";
+    default:
+      return "UNK";
+  }
+}
+
 // Saves saved data into EEPROM
 void EEPROMSave() {
   int idx = EEPROMOffset;
@@ -305,16 +324,16 @@ void EEPROMLoad() {
   }
 }
 
-void addLeaderboardEntry(uint32_t score) {
+void addLeaderboardEntry(Difficulty diff, uint32_t score) {
   // incase it's empty, just append it directly
   if(leaderboard.IsEmpty()) {
-    leaderboard.PushBack(score);
+    leaderboard.PushBack(leaderboardEntry{diff, score});
   }
   // otherwise, find the first element which is smaller or equal to the score and insert it at that position
   else {
     for(uint8_t i = 0; i < leaderboard.Size();i++) {
-      if(score >= leaderboard[i]) {
-        leaderboard.InsertAt(i, score);
+      if(score >= leaderboard[i].score) {
+        leaderboard.InsertAt(i, leaderboardEntry{diff, score});
         break;
       }
     }
@@ -715,18 +734,18 @@ void InitIngameScene() {
   // Reset game variables dependent on difficulty to the current difficulty
   switch(currentDifficulty) {
   case Difficulty::Easy:
-    bulletRate = 1000;
-    speedMultIncrease = 0.05;
+    bulletRate = 800;
+    speedMultIncrease = 0.1;
     health = 15;
     break;
   case Difficulty::Medium:
     bulletRate = 750;
-    speedMultIncrease = 0.1;
+    speedMultIncrease = 0.2;
     health = 10;
     break;
   case Difficulty::Hard:
-    bulletRate = 500;
-    speedMultIncrease = 0.15;
+    bulletRate = 600;
+    speedMultIncrease = 0.3;
     health = 6;
     break;
   }
@@ -746,20 +765,23 @@ void InitLeaderboardMenuScene() {
   for(int idx = 0; idx < leaderboard.Size();idx++) {
     static char strResult[32]; // 32 chars should be more than enough for this
     // use custom postfix (eg. "1st", "2nd", "3rd" depending on the index)
+
+    const leaderboardEntry& entry = leaderboard[idx];
     switch(idx) {
       case 0:
-        sprintf(strResult, "1st: %d", leaderboard[idx]);
+        sprintf(strResult, "1st: %d", entry.score);
         break;
       case 1:
-        sprintf(strResult, "2nd: %d", leaderboard[idx]);
+        sprintf(strResult, "2nd: %d", entry.score);
         break;
       case 2:
-        sprintf(strResult, "3rd: %d", leaderboard[idx]);
+        sprintf(strResult, "3rd: %d", entry.score);
         break;
       default:
-        sprintf(strResult, "%dth: %d", idx + 1, leaderboard[idx]);
+        sprintf(strResult, "%dth: %d", idx + 1, entry.score);
         break;
     }
+    Serial.println(strResult);
     tft.setCursor(160, 16 + (idx * 26));
     tft.print(strResult);
   }
@@ -993,7 +1015,7 @@ void ingameLoop() {
     // Check player health
     if (health <= 0) {
       // add leaderboard entry, and save it to EEPROM
-      addLeaderboardEntry(currentScore);
+      addLeaderboardEntry(currentDifficulty, currentScore);
       EEPROMSave();
       switchScene(SceneType::GameOver);
     }
