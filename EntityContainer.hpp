@@ -29,7 +29,7 @@ public:
   // Adds an item to the container, and returns the index to it. Returns INVALID_INDEX if the item could not be added due to lack of space
   int16_t Add(const T& item) {
     // Check if the container can hold anymore things
-    if(_items.Size() == MaxSize) {
+    if(_freeQueue.IsEmpty()) {
       return INVALID_INDEX;
     }
     // Get the next free index
@@ -85,6 +85,14 @@ public:
     }
     else {
       return false;
+    }
+  }
+  template<typename F>
+  void ForEachItem(F&& functor) {
+    for(int i = 0; i < Size();i++) {
+      if(!_items[i].isFree) {
+        functor(_items[i].item);
+      }
     }
   }
 

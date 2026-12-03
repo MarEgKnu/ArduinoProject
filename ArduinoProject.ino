@@ -462,14 +462,13 @@ void drawSprite(int x, int y, const Sprite<XDim, YDim>& sprite, int pixelOverrid
 
 void clearOldSpritesFromScreen() {
   // Remove bullets with a diffrent position than last update
-  for (int i = 0; i < bullets.Size(); i++) {
-    const auto& bullet = bullets.Get(i);
+  bullets.ForEachItem([&](const Bullet& bullet) {
     if (bullet.lastPosition != bullet.position) {
       const Sprite<bulletSizeX, bulletSizeY>& bulletSprite = GetBulletTypeSprite(bullet.type);
       Rectangle bulletBoundingBox = bulletSprite.GetBoundingBox(bullet.lastPosition.x, bullet.lastPosition.y);
       drawRectangle(bulletBoundingBox, SoftwareColor::Black);
     }
-  }
+  });
   // Remove all bullets in the deletedBullets array and clear it
   for (uint8_t idx = 0; idx < deletedBullets.Size(); idx++) {
     const auto& bullet = deletedBullets[idx];
@@ -822,11 +821,10 @@ void switchScene(SceneType type) {
 
 void drawSpritesToScreen() {
   // draw bullets
-  for (int i = 0; i < bullets.Size(); i++) {
-    const auto& bullet = bullets.Get(i);
+  bullets.ForEachItem([&](const Bullet& bullet) {
     const auto& bulletSprite = GetBulletTypeSprite(bullet.type);
     drawSprite(bullet.position.x, bullet.position.y, bulletSprite);
-  }
+  });
   const auto& shield = currentShieldState;
   // draw shield
   switch (shield.direction) {
@@ -982,22 +980,24 @@ void ingameLoop() {
       }
       // Bullet position update, and collition checks
       for (int i = 0; i < bullets.Size(); i++) {
-        auto& bullet = bullets.Get(i);
-        updateBulletPosition(bullet);
-        const Sprite<bulletSizeX, bulletSizeY>& bulletSprite = GetBulletTypeSprite(bullet.type);
-        Rectangle bulletBoundingBox = bulletSprite.GetBoundingBox(bullet.position.x, bullet.position.y);
+        if(bullets.IndexValid(i)) {
+          Bullet& bullet = bullets.Get(i);
+          updateBulletPosition(bullet);
+          const Sprite<bulletSizeX, bulletSizeY>& bulletSprite = GetBulletTypeSprite(bullet.type);
+          Rectangle bulletBoundingBox = bulletSprite.GetBoundingBox(bullet.position.x, bullet.position.y);
 
-        bool collidesWithShield = currentShieldState.direction != Direction::None && bulletBoundingBox.RectCollisionCheck(currentShieldState.position);
-        if (collidesWithShield) {
-          onShieldHit(bullet, i);
-          continue;
-        }
-        Rectangle playerBoundingBox = bulletSprite.GetBoundingBox(heartDrawPosX, heartDrawPosY);
-        bool collidesWithPlayer = bulletBoundingBox.RectCollisionCheck(playerBoundingBox);
-        if (collidesWithPlayer) {
-          onPlayerHit(bullet, i);
-          continue;
-        }
+          bool collidesWithShield = currentShieldState.direction != Direction::None && bulletBoundingBox.RectCollisionCheck(currentShieldState.position);
+          if (collidesWithShield) {
+            onShieldHit(bullet, i);
+            continue;
+          }
+          Rectangle playerBoundingBox = bulletSprite.GetBoundingBox(heartDrawPosX, heartDrawPosY);
+          bool collidesWithPlayer = bulletBoundingBox.RectCollisionCheck(playerBoundingBox);
+          if (collidesWithPlayer) {
+            onPlayerHit(bullet, i);
+            continue;
+          }
+        }        
       }
     }
     // Render things to the screen if it's time for a frame update
