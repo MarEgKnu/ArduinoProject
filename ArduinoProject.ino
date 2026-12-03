@@ -51,11 +51,11 @@ struct ShieldState {
 };
 
 struct Bullet {
-  Vector16 lastPosition = { -1, -1 };  // this value should be negative when it is just been spawned in, and thus does not have a last position
+  Vector16 lastDrawPosition = { -1, -1 };  // this value should be negative when it is just been spawned in, and thus does not have a last position
   Vector16 position = { 0, 0 };
   BulletDirection direction = BulletDirection::Down;
   BulletType type = BulletType::Normal;
-  bool isActive = false;
+  bool needsRedraw = true;
 };
 
 struct leaderboardEntry {
@@ -194,9 +194,9 @@ bool scoreHasChanged = false;  // flag for when the score changes, and drawing a
 
 // The current position (and bounding box) of the player shield, with a direction
 ShieldState currentShieldState{};
-// The last shield state before the current one
-ShieldState lastShieldState{};
-bool shieldStateChanged = false;
+// The last drawn shield state
+ShieldState lastDrawnShieldState{};
+bool shieldNeedsRedraw = true;
 
 Direction lastJoystickDirection = Direction::None;
 
@@ -461,11 +461,11 @@ void drawSprite(int x, int y, const Sprite<XDim, YDim>& sprite, int pixelOverrid
 }
 
 void clearOldSpritesFromScreen() {
-  // Remove bullets with a diffrent position than last update
+  // Remove bullets which has moved since last draw update
   bullets.ForEachItem([&](const Bullet& bullet) {
-    if (bullet.lastPosition != bullet.position) {
+    if (bullet.needsRedraw) {
       const Sprite<bulletSizeX, bulletSizeY>& bulletSprite = GetBulletTypeSprite(bullet.type);
-      Rectangle bulletBoundingBox = bulletSprite.GetBoundingBox(bullet.lastPosition.x, bullet.lastPosition.y);
+      Rectangle bulletBoundingBox = bulletSprite.GetBoundingBox(bullet.lastDrawPosition.x, bullet.lastDrawPosition.y);
       drawRectangle(bulletBoundingBox, SoftwareColor::Black);
     }
   });
@@ -473,22 +473,20 @@ void clearOldSpritesFromScreen() {
   for (uint8_t idx = 0; idx < deletedBullets.Size(); idx++) {
     const auto& bullet = deletedBullets[idx];
     const Sprite<bulletSizeX, bulletSizeY>& bulletSprite = GetBulletTypeSprite(bullet.type);
-    Rectangle bulletBoundingBox = bulletSprite.GetBoundingBox(bullet.lastPosition.x, bullet.lastPosition.y);
+    Rectangle bulletBoundingBox = bulletSprite.GetBoundingBox(bullet.lastDrawPosition.x, bullet.lastDrawPosition.y);
     drawRectangle(bulletBoundingBox, SoftwareColor::Black);
   }
   deletedBullets.Clear();
   // Remove old shield
-  if (shieldStateChanged && lastShieldState.direction != Direction::None) {
-    shieldStateChanged = false;
-    drawRectangle(lastShieldState.position, SoftwareColor::Black);
+  if (shieldNeedsRedraw && lastDrawnShieldState.direction != Direction::None) {
+    drawRectangle(lastDrawnShieldState.position, SoftwareColor::Black);
   }
   // The player cannot move so no need to un-draw that
 }
 
 void processJoystickInput(Direction joystickDirection) {
-  // save last shield position. Its ok if they are the same
-  lastShieldState = currentShieldState;
-  shieldStateChanged = true;
+  // Shield needs redrawing. This function shall only be called if the new joystick direction is diffrent than the previous one
+  shieldNeedsRedraw = true;
   switch (joystickDirection) {
     // Set the shield position depending on the sprite bounding box
     case Direction::Left:
@@ -780,7 +778,6 @@ void InitLeaderboardMenuScene() {
         sprintf(strResult, "%dth: %d", idx + 1, entry.score);
         break;
     }
-    Serial.println(strResult);
     tft.setCursor(160, 16 + (idx * 26));
     tft.print(strResult);
   }
@@ -820,32 +817,42 @@ void switchScene(SceneType type) {
 }
 
 void drawSpritesToScreen() {
-  // draw bullets
-  bullets.ForEachItem([&](const Bullet& bullet) {
-    const auto& bulletSprite = GetBulletTypeSprite(bullet.type);
-    drawSprite(bullet.position.x, bullet.position.y, bulletSprite);
+  // draw bullets, if they need to be
+  bullets.ForEachItem([&](Bullet& bullet) {
+    if(bullet.needsRedraw) {
+      bullet.needsRedraw = false;
+      const auto& bulletSprite = GetBulletTypeSprite(bullet.type);
+      drawSprite(bullet.position.x, bullet.position.y, bulletSprite);
+      bullet.lastDrawPosition = bullet.position;
+    }
   });
-  const auto& shield = currentShieldState;
-  // draw shield
-  switch (shield.direction) {
-    case Direction::Left:
-    case Direction::Right:
-      drawSprite(shield.position.topLeftCorner.x, shield.position.topLeftCorner.y, shieldVertical);
-      break;
-    case Direction::Up:
-    case Direction::Down:
-      drawSprite(shield.position.topLeftCorner.x, shield.position.topLeftCorner.y, shieldHorizontal);
-      break;
-    case Direction::None:
-      break;
+  if(shieldNeedsRedraw) {
+    shieldNeedsRedraw = false;
+    const auto& shield = currentShieldState;
+    // draw shield. Use vertical sprite of facing left/Right, and horizontal sprite if facing up/down
+    switch (shield.direction) {
+      case Direction::Left:
+      case Direction::Right:
+        drawSprite(shield.position.topLeftCorner.x, shield.position.topLeftCorner.y, shieldVertical);
+        lastDrawnShieldState = currentShieldState;
+        break;
+      case Direction::Up:
+      case Direction::Down:
+        drawSprite(shield.position.topLeftCorner.x, shield.position.topLeftCorner.y, shieldHorizontal);
+        lastDrawnShieldState = currentShieldState;
+        break;
+      case Direction::None:
+        break;
+    }
   }
+  
   // Draw the player
   drawSprite(heartDrawPosX, heartDrawPosY, heart);
 }
 
 void updateBulletPosition(Bullet& bullet) {
-  // store last position
-  bullet.lastPosition = bullet.position;
+  // mark this needs to be redrawn on next frame
+  bullet.needsRedraw = true;
   // Disable interupt while it is reading the variable which it will modify
   noInterrupts();
   uint8_t speed = bulletSpeed[uint8_t(bullet.type)] * speedMultiplier;
@@ -887,11 +894,11 @@ Bullet InitBullet(BulletDirection direction, BulletType type) {
       break;
   }
   Bullet bullet{};
-  bullet.lastPosition = Vector16{ -1, -1 };
+  bullet.lastDrawPosition = Vector16{ -1, -1 };
   bullet.position = position;
   bullet.direction = direction;
   bullet.type = type;
-  bullet.isActive = true;
+  bullet.needsRedraw = true;
   return bullet;
 }
 void setNewScore(uint32_t newScore) {
@@ -1007,9 +1014,9 @@ void ingameLoop() {
       clearOldSpritesFromScreen();
       // then draw the new ones
       drawSpritesToScreen();
-      // Display score counter
+      // Display score counter, if it has changed
       drawScoreCounterDisplay();
-      // Draw the hp amount
+      // Draw the hp amount, if it has changed
       displayHealth();
     }
     // Check player health
