@@ -7,6 +7,7 @@
 #include <EEPROM.h>
 #include <TimerOne.h>
 #include "Sound.hpp"
+#include "FixedPoint32.hpp"
 
 enum class Difficulty : uint8_t {
   Easy = 0,
@@ -1167,6 +1168,13 @@ void setup() {
   pinMode(horz, INPUT);
   pinMode(BuzzerPin, OUTPUT);
   pinMode(SEL_PIN, INPUT_PULLUP);
+
+  FixedPoint32 test = FixedPoint32(300, 20);
+
+  char buffer[30];
+  test.printString(buffer, sizeof(buffer));
+
+  Serial.println(buffer);
 
   // get the saved EEPROM values (may not load if the checksum mismatches)
   EEPROMLoad();
