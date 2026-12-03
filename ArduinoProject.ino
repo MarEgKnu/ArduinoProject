@@ -76,10 +76,10 @@ const uint8_t bulletDamage[] = {
   2 // NoBlock
 };
 const uint8_t bulletSpeed[] = {
-  5, // Normal
-  3, // SlowHighDamage
-  7, // FastLowDamage
-  5 // NoBlock
+  2, // Normal
+  1, // SlowHighDamage
+  3, // FastLowDamage
+  2 // NoBlock
 };
 
 const uint8_t bulletWeightSize = sizeof(bulletWeights) / sizeof(bulletWeights[0]);
@@ -100,6 +100,9 @@ const uint8_t totalBulletWeights = [&]() {
 #define vert A12
 #define horz A11
 #define SEL_PIN 22
+#define TFT_MOSI 11
+#define TFT_SCLK 13
+#define TFT_MISO 12
 
 const int screenSizeX = 320;
 const int screenSizeY = 240;
@@ -151,9 +154,9 @@ const char* scoreText = "Score: ";
 const int16_t scoreValueOffset = 0;
 
 // how many microsec it will take on each difficulty for the base speed to double
-const unsigned long easySpeedDoubleTime = 15L * 1000L * 1000L;
-const unsigned long normalSpeedDoubleTime = 10L * 1000L * 1000L;
-const unsigned long hardSpeedDoubleTime = 5L * 1000L * 1000L;
+const unsigned long easySpeedDoubleTime = 8L * 1000L * 1000L;
+const unsigned long normalSpeedDoubleTime = 6L * 1000L * 1000L;
+const unsigned long hardSpeedDoubleTime = 4L * 1000L * 1000L;
 
 // EEPROM save slot offset
 const int EEPROMOffset = 0;
@@ -172,10 +175,6 @@ int bulletRate = 11;
 // Counts up for each bullet update until it reached bulletRate, at which point it will be reset to zero again and a new bullet is spawned
 unsigned long bulletUpdateCounter = 0;
 
-// Num frames per second
-const int frameRate = 30;
-const int msPerFrame = 1000 / frameRate;
-unsigned long lastFrame = 0;
 
 const uint64_t correctSaveChecksum = 0xAF901D3B1C8C10B5; // The save data checksum must match this magic constant, if not it is considered corrupted/not valid
 
@@ -233,7 +232,7 @@ Direction lastJoystickDirection = Direction::None;
 
 
 // Initialize the display
-Adafruit_ILI9341 tft(TFT_CS, TFT_DC, 11, 13, TFT_RST, 12);
+Adafruit_ILI9341 tft(TFT_CS, TFT_DC, TFT_MOSI, TFT_SCLK, TFT_RST, TFT_MISO);
 
 
 const Sprite<heartSizeX, heartSizeY> heart = {
@@ -687,18 +686,18 @@ MenuItem leaderboardOptions[1]{
 
 void diffMenuEasyOnClick() {
   currentDifficulty = Difficulty::Easy;
-  EEPROM.put(EEPROMOffset, currentDifficulty);
+  EEPROMSave();
   switchScene(SceneType::MainMenu);
 }
 
 void diffMenuMediumOnClick() {
   currentDifficulty = Difficulty::Medium;
-  EEPROM.put(EEPROMOffset, currentDifficulty);
+  EEPROMSave();
   switchScene(SceneType::MainMenu);
 }
 void diffMenuHardOnClick() {
   currentDifficulty = Difficulty::Hard;
-  EEPROM.put(EEPROMOffset, currentDifficulty);
+  EEPROMSave();
   switchScene(SceneType::MainMenu);
 }
 
@@ -750,6 +749,7 @@ void InitIngameScene() {
   drawScoreText();
   // Reset generic gamestate variables
   currentScore = 0;
+  bulletUpdateCounter = 0;
   healthHasChanged = true; // start true so it will render it at the start
   scoreHasChanged = true;
   playerNeedsRedraw = true;
@@ -1114,20 +1114,18 @@ void ingameLoop() {
         break;
       }
     }
-    // Render things to the screen if it's time for a frame update. Only things which have changed since last frame update will actually be re-drawn
-    if (miliseconds - lastFrame >= msPerFrame) {
-      lastFrame = miliseconds;
-      // Clear old things
-      clearOldSpritesFromScreen();
-      undrawCurrentHealth();
-      undrawCurrentScore();
+    // Render things to the screen. Only things which have changed since last frame update will actually be re-drawn
+    // Clear old things
+    clearOldSpritesFromScreen();
+    undrawCurrentHealth();
+    undrawCurrentScore();
 
-      // then draw the new ones
-      drawSpritesToScreen();
-      // Draw the hp and score amounts, if it has changed
-      drawCurrentHealth();
-      drawCurrentScore();
-    }
+    // then draw the new ones
+    drawSpritesToScreen();
+    // Draw the hp and score amounts, if it has changed
+    drawCurrentHealth();
+    drawCurrentScore();
+    
   }
 }
 void gameOverLoop() {
