@@ -3,6 +3,7 @@
 template<typename T, uint8_t MaxSize>
 class SizedArray {
 public:
+	static constexpr uint8_t Capacity = MaxSize;
 	uint8_t _sizeUsed = 0; // How much size of the array is actually utilized?
 	T _data[MaxSize] = {}; // The underlying array
 

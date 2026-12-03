@@ -156,7 +156,7 @@ const int frameRate = 30;
 const int msPerFrame = 1000 / frameRate;
 unsigned long lastFrame = 0;
 
-const uint64_t correctSaveChecksum = 0xAF901D4B1C8C10B5; // The save data checksum must match this magic constant, if not it is considered corrupted/not valid
+const uint64_t correctSaveChecksum = 0xAF901D3B1C8C10B5; // The save data checksum must match this magic constant, if not it is considered corrupted/not valid
 
 //Gamestate variables
 
@@ -169,6 +169,7 @@ Difficulty currentDifficulty = Difficulty::Medium;
 // self explanatory
 bool healthHasChanged = true;
 
+// Will be changed by timer interrupt
 volatile int32_t speedMultiplier = 1;
 
 int speedMultIncrease = 0.1; // How much speed do the bullets get per timer interupt? May be changed by difficulty (scales linearly)
@@ -325,19 +326,18 @@ void EEPROMLoad() {
 }
 
 void addLeaderboardEntry(Difficulty diff, uint32_t score) {
-  // incase it's empty, just append it directly
-  if(leaderboard.IsEmpty()) {
-    leaderboard.PushBack(leaderboardEntry{diff, score});
-  }
-  // otherwise, find the first element which is smaller or equal to the score and insert it at that position
-  else {
-    for(uint8_t i = 0; i < leaderboard.Size();i++) {
-      if(score >= leaderboard[i].score) {
-        leaderboard.InsertAt(i, leaderboardEntry{diff, score});
-        break;
-      }
+  // find the first element which is smaller or equal to the score and insert it at that position
+
+  for(uint8_t i = 0; i < leaderboard.Size();i++) {
+    if(score >= leaderboard[i].score) {
+      leaderboard.InsertAt(i, leaderboardEntry{diff, score});
+      return;
     }
   }
+  if(leaderboard.Size() != leaderboard.Capacity) {
+    leaderboard.PushBack(leaderboardEntry{diff, score});
+  }
+  
 }
 
 void onTimerTrigger() {
@@ -744,8 +744,8 @@ void InitIngameScene() {
     health = 10;
     break;
   case Difficulty::Hard:
-    bulletRate = 600;
-    speedMultIncrease = 0.3;
+    bulletRate = 750;
+    speedMultIncrease = 0.35;
     health = 6;
     break;
   }
