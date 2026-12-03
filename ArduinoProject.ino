@@ -150,6 +150,11 @@ const char* scoreText = "Score: ";
 // How many pixels to the right of the score text should the value appear
 const int16_t scoreValueOffset = 0;
 
+// how many microsec it will take on each difficulty for the base speed to double
+const unsigned long easySpeedDoubleTime = 15L * 1000L * 1000L;
+const unsigned long normalSpeedDoubleTime = 10L * 1000L * 1000L;
+const unsigned long hardSpeedDoubleTime = 5L * 1000L * 1000L;
+
 // EEPROM save slot offset
 const int EEPROMOffset = 0;
 
@@ -196,9 +201,6 @@ Rectangle scoreValueBounds{};
 
 // Will be changed by timer interrupt
 volatile int32_t speedMultiplier = 1;
-
-int speedMultIncrease = 0.1; // How much speed do the bullets get per timer interupt? May be changed by difficulty (scales linearly)
-const unsigned long speedIncreaseTime = 4L * 1000L * 1000L; // x sec in microseconds. How often does the timer interupt trigger to increase speed of the bullets?
 
 //container to keep track of active bullets.
 EntityContainer<Bullet, 8> bullets = {};
@@ -371,7 +373,8 @@ void addLeaderboardEntry(Difficulty diff, uint32_t score) {
 
 void onTimerTrigger() {
   if(currentScene == SceneType::Ingame) {
-    speedMultiplier += speedMultIncrease;
+    // adds the base speed ontop
+    speedMultiplier += 1;
   }
 }
 
@@ -746,9 +749,6 @@ void InitIngameScene() {
   drawHealthText();
   drawScoreText();
   // Reset generic gamestate variables
-  noInterrupts();
-  speedMultiplier = 1;
-  interrupts();
   currentScore = 0;
   healthHasChanged = true; // start true so it will render it at the start
   scoreHasChanged = true;
@@ -769,21 +769,24 @@ void InitIngameScene() {
   switch(currentDifficulty) {
   case Difficulty::Easy:
     bulletRate = 800;
-    speedMultIncrease = 0.1;
+    Timer1.setPeriod(easySpeedDoubleTime);
     health = 15;
     break;
   case Difficulty::Medium:
     bulletRate = 750;
-    speedMultIncrease = 0.2;
+    Timer1.setPeriod(normalSpeedDoubleTime);
     health = 10;
     break;
   case Difficulty::Hard:
     bulletRate = 750;
-    speedMultIncrease = 0.35;
+    Timer1.setPeriod(hardSpeedDoubleTime);
     health = 6;
     break;
   }
   Timer1.restart(); // restart timer when game begins
+  noInterrupts();
+  speedMultiplier = 1;
+  interrupts();
 }
 void InitMainMenuScene() {
   // draw logo in the main menu
@@ -1160,7 +1163,7 @@ void setup() {
 
   // rng for bullet direction and bullet type
   randomSeed(analogRead(A3));
-  Timer1.initialize(speedIncreaseTime);
+  Timer1.initialize(normalSpeedDoubleTime); // will get overwritten by difficulty when starting game
   Timer1.attachInterrupt(onTimerTrigger); // run the timer interrupt
 
   pinMode(vert, INPUT);
@@ -1168,7 +1171,7 @@ void setup() {
   pinMode(BuzzerPin, OUTPUT);
   pinMode(SEL_PIN, INPUT_PULLUP);
 
-  // get the saved EEPROM values (may not load if the checksum mismatches)
+  // get the saved EEPROM values (wont not load if the checksum mismatches)
   EEPROMLoad();
   // Default difficulty to medium incase there are some previous garbage data which does not map to a difficulty
   switch(currentDifficulty) {
