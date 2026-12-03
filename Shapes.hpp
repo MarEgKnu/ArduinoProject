@@ -13,6 +13,13 @@ public:
     return !(*this == rhs);
   }
 
+  int16_t XSize() const {
+    return bottomRightCorner.x - topLeftCorner.x;
+  }
+  int16_t YSize() const {
+    return bottomRightCorner.y - topLeftCorner.y;
+  }
+
   // Checks if the given x,y point is colliding with the rectangle 
   bool CollisionCheck(Vector16 point) {
     return topLeftCorner.x <= point.x && point.x <= bottomRightCorner.x &&

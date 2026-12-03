@@ -134,6 +134,22 @@ const int shieldOffsetFromPlayer = 6;
 const int shieldSizeX = 2;
 const int shieldSizeY = 10;
 
+// Position to start drawing the hp ingame
+const Vector16 healthDrawPosition = {42, 0};
+
+// The text to draw before the actual hp value
+const char* healthText = "HP: ";
+// How many pixels to the right of the health text should the value appear
+const int16_t healthValueOffset = 0;
+
+// Position to start drawing the score ingame
+const Vector16 scoreDrawPosition = {42, 25};
+
+// The text to draw before the actual score value
+const char* scoreText = "Score: ";
+// How many pixels to the right of the score text should the value appear
+const int16_t scoreValueOffset = 0;
+
 // EEPROM save slot offset
 const int EEPROMOffset = 0;
 
@@ -149,7 +165,7 @@ const int controlsUpdateInterval = 32;
 // last new bullet spawned
 unsigned long lastBullet = 0;
 
-// speed of bullet spawn and bullet speed (we use interrupt to tweak this)
+// speed of bullet spawn
 int bulletRate = 750;
 // Num frames per second
 const int frameRate = 30;
@@ -168,6 +184,15 @@ Difficulty currentDifficulty = Difficulty::Medium;
 
 // self explanatory
 bool healthHasChanged = true;
+
+// The bounds where the health text ("HP: ") is drawn. Used to find the coords for where the health value is drawn
+Rectangle healthTextBounds{};
+// The bounds where the health value  is drawn. Used to un-draw it when it changes
+Rectangle healthValueBounds{};
+
+// Works the same way as the health above, but with score instead
+Rectangle scoreTextBounds{};
+Rectangle scoreValueBounds{};
 
 // Will be changed by timer interrupt
 volatile int32_t speedMultiplier = 1;
@@ -435,10 +460,8 @@ void onShieldHit(const Bullet& bullet, uint8_t bulletIndex) {
 void drawRectangle(const Rectangle& rectangle, SoftwareColor color) {
   int xStart = rectangle.topLeftCorner.x;
   int yStart = rectangle.topLeftCorner.y;
-  int xEnd = rectangle.bottomRightCorner.x;
-  int yEnd = rectangle.bottomRightCorner.y;
-  int xSize = xEnd - xStart;
-  int ySize = yEnd - yStart;
+  int xSize = rectangle.XSize();
+  int ySize = rectangle.YSize();
   int hrwdColor = SoftwareColorToHardwareColor(color);
   tft.fillRect(
     xStart,
@@ -719,6 +742,9 @@ Menu gameOverMenu(
 void InitIngameScene() {
   // Render play area once
   playArea();
+  // Draw the score and health text (we should only need to draw this once)
+  drawHealthText();
+  drawScoreText();
   // Reset generic gamestate variables
   noInterrupts();
   speedMultiplier = 1;
@@ -920,28 +946,84 @@ void setNewScore(uint32_t newScore) {
   scoreHasChanged = true;
 }
 
-void drawScoreCounterDisplay() {
+void drawScoreText() {
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setTextSize(1);
+    // Get text bounds so we know where to draw hp value next to it
+    tft.getTextBounds(scoreText, scoreDrawPosition.x, scoreDrawPosition.y, &scoreTextBounds.topLeftCorner.x, &scoreTextBounds.topLeftCorner.y, &scoreTextBounds.bottomRightCorner.x,  &scoreTextBounds.bottomRightCorner.y);
+    // Add the coords since it outputs the size rather than the end vector
+    scoreTextBounds.bottomRightCorner.x += scoreTextBounds.topLeftCorner.x;
+    scoreTextBounds.bottomRightCorner.y += scoreTextBounds.topLeftCorner.y;
+    tft.setCursor(scoreDrawPosition.x, scoreDrawPosition.y);
+    tft.print(scoreText);
+}
+
+void drawCurrentScore() {
   if (scoreHasChanged) {
     scoreHasChanged = false;
-    tft.fillRect(240, 0, 40, 40, ILI9341_BLACK);
-    tft.setCursor(240, 0);
     tft.setTextColor(ILI9341_WHITE);
-    tft.setTextSize(2);
-    tft.print(currentScore);
+    tft.setTextSize(1);
+    // Draw the health value to the right of the health text
+    int16_t scoreTextXSize = scoreTextBounds.XSize();
+    int16_t scoreTextYSize = scoreTextBounds.YSize();
+    int16_t scoreValueXDrawPos = scoreTextBounds.topLeftCorner.x + scoreTextXSize + scoreValueOffset;
+    int16_t scoreValueYDrawPos = scoreTextBounds.topLeftCorner.y;
+    // Convert healthvalue to a c-string, then grab the text bounds so we know what to un-draw when health changes
+    char scoreValue[12];
+    snprintf(scoreValue, sizeof(scoreValue), "%d", currentScore);
+    tft.getTextBounds(scoreValue, scoreValueXDrawPos, scoreValueYDrawPos, &scoreValueBounds.topLeftCorner.x, &scoreValueBounds.topLeftCorner.y, &scoreValueBounds.bottomRightCorner.x,  &scoreValueBounds.bottomRightCorner.y);
+     // Add the coords since it outputs the size rather than the end vector
+    scoreValueBounds.bottomRightCorner.x += scoreValueBounds.topLeftCorner.x;
+    scoreValueBounds.bottomRightCorner.y += scoreValueBounds.topLeftCorner.y;
+    tft.setCursor(scoreValueXDrawPos, scoreValueYDrawPos);
+    tft.print(scoreValue);
   }
 }
 
-// i just copy pasted the other function for score almost lo
-void displayHealth() {
-  if (healthHasChanged) {
-    healthHasChanged = false;
-    // remove the old HP display first
-    tft.fillRect(42, 0, 80, 40, ILI9341_BLACK);
-    tft.setCursor(42, 0);
+void undrawCurrentScore() {
+  if (scoreHasChanged) {
+    drawRectangle(scoreValueBounds, SoftwareColor::Black);
+  }
+}
+
+
+void drawHealthText() {
     tft.setTextColor(ILI9341_WHITE);
     tft.setTextSize(2);
-    tft.print("HP: ");
-    tft.print(health);
+    // Get text bounds so we know where to draw hp value next to it
+    tft.getTextBounds(healthText, healthDrawPosition.x, healthDrawPosition.y, &healthTextBounds.topLeftCorner.x, &healthTextBounds.topLeftCorner.y, &healthTextBounds.bottomRightCorner.x,  &healthTextBounds.bottomRightCorner.y);
+    // Add the coords since it outputs the size rather than the end vector
+    healthTextBounds.bottomRightCorner.x += healthTextBounds.topLeftCorner.x;
+    healthTextBounds.bottomRightCorner.y += healthTextBounds.topLeftCorner.y;
+    tft.setCursor(healthDrawPosition.x, healthDrawPosition.y);
+    tft.print(healthText);
+}
+
+void undrawCurrentHealth() {
+  if (healthHasChanged) {
+    drawRectangle(healthValueBounds, SoftwareColor::Black);
+  }
+}
+
+void drawCurrentHealth() {
+  if (healthHasChanged) {
+    healthHasChanged = false;
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setTextSize(2);
+    // Draw the health value to the right of the health text
+    int16_t hpTextXSize = healthTextBounds.XSize();
+    int16_t hpTextYSize = healthTextBounds.YSize();
+    int16_t hpValueXDrawPos = healthTextBounds.topLeftCorner.x + hpTextXSize + healthValueOffset;
+    int16_t hpValueYDrawPos = healthTextBounds.topLeftCorner.y;
+    // Convert healthvalue to a c-string, then grab the text bounds so we know what to un-draw when health changes
+    char healthValue[12];
+    snprintf(healthValue, sizeof(healthValue), "%d", health);
+    tft.getTextBounds(healthValue, hpValueXDrawPos, hpValueYDrawPos, &healthValueBounds.topLeftCorner.x, &healthValueBounds.topLeftCorner.y, &healthValueBounds.bottomRightCorner.x,  &healthValueBounds.bottomRightCorner.y);
+     // Add the coords since it outputs the size rather than the end vector
+    healthValueBounds.bottomRightCorner.x += healthValueBounds.topLeftCorner.x;
+    healthValueBounds.bottomRightCorner.y += healthValueBounds.topLeftCorner.y;
+    tft.setCursor(hpValueXDrawPos, hpValueYDrawPos);
+    tft.print(healthValue);
   }
 }
 
@@ -1020,25 +1102,28 @@ void ingameLoop() {
           }
         }        
       }
+      // Check player health
+      if (health <= 0) {
+        // add leaderboard entry, and save it to EEPROM, and switch to game over
+        addLeaderboardEntry(currentDifficulty, currentScore);
+        EEPROMSave();
+        switchScene(SceneType::GameOver);
+        break;
+      }
     }
-    // Render things to the screen if it's time for a frame update
+    // Render things to the screen if it's time for a frame update. Only things which have changed since last frame update will actually be re-drawn
     if (miliseconds - lastFrame >= msPerFrame) {
       lastFrame = miliseconds;
-      // Clear old sprites
+      // Clear old things
       clearOldSpritesFromScreen();
+      undrawCurrentHealth();
+      undrawCurrentScore();
+
       // then draw the new ones
       drawSpritesToScreen();
-      // Display score counter, if it has changed
-      drawScoreCounterDisplay();
-      // Draw the hp amount, if it has changed
-      displayHealth();
-    }
-    // Check player health
-    if (health <= 0) {
-      // add leaderboard entry, and save it to EEPROM
-      addLeaderboardEntry(currentDifficulty, currentScore);
-      EEPROMSave();
-      switchScene(SceneType::GameOver);
+      // Draw the hp and score amounts, if it has changed
+      drawCurrentHealth();
+      drawCurrentScore();
     }
   }
 }
