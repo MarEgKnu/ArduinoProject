@@ -78,7 +78,7 @@ const uint8_t bulletDamage[] = {
 const uint8_t bulletSpeed[] = {
   5, // Normal
   3, // SlowHighDamage
-  10, // FastLowDamage
+  7, // FastLowDamage
   5 // NoBlock
 };
 
@@ -162,16 +162,16 @@ const int EEPROMOffset = 0;
 const int leaderboardSlots = 8;
 
 unsigned long lastBulletUpdate = 0;
-const int bulletUpdateInterval = 32;
+const int bulletUpdateInterval = 64;
 
 unsigned long lastControlsUpdate = 0;
 const int controlsUpdateInterval = 32;
 
-// last new bullet spawned
-unsigned long lastBullet = 0;
+// speed of bullet spawn, defined as number of bullet updates which must happen before one bullet is spawned. Set by difficulty
+int bulletRate = 11;
+// Counts up for each bullet update until it reached bulletRate, at which point it will be reset to zero again and a new bullet is spawned
+unsigned long bulletUpdateCounter = 0;
 
-// speed of bullet spawn
-int bulletRate = 750;
 // Num frames per second
 const int frameRate = 30;
 const int msPerFrame = 1000 / frameRate;
@@ -768,17 +768,17 @@ void InitIngameScene() {
   // Reset game variables dependent on difficulty to the current difficulty
   switch(currentDifficulty) {
   case Difficulty::Easy:
-    bulletRate = 800;
+    bulletRate = 12;
     Timer1.setPeriod(easySpeedDoubleTime);
     health = 15;
     break;
   case Difficulty::Medium:
-    bulletRate = 750;
+    bulletRate = 11;
     Timer1.setPeriod(normalSpeedDoubleTime);
     health = 10;
     break;
   case Difficulty::Hard:
-    bulletRate = 750;
+    bulletRate = 10;
     Timer1.setPeriod(hardSpeedDoubleTime);
     health = 6;
     break;
@@ -1075,14 +1075,14 @@ void ingameLoop() {
     // Check if it's time for a bullet update
     if (miliseconds - lastBulletUpdate >= bulletUpdateInterval) {
       lastBulletUpdate = miliseconds;
-
-      //spawns new bullet after millis exceeds bulletrate. assign direction, type and array to it
-      if (miliseconds - lastBullet >= bulletRate) {
+      bulletUpdateCounter++;
+      //spawns new bullet after n bullet updates
+      if (bulletUpdateCounter == bulletRate) {
+        bulletUpdateCounter = 0;
         BulletDirection bulletDirection = generateBulletSpawnDirection();
         BulletType type = generateBulletType();
         // If not enough space, it will not insert it
         bullets.Add(InitBullet(bulletDirection, type));
-        lastBullet = miliseconds;
       }
       // Bullet position update, and collition checks
       for (int i = 0; i < bullets.Size(); i++) {
