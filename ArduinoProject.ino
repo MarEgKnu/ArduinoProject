@@ -196,7 +196,11 @@ bool scoreHasChanged = false;  // flag for when the score changes, and drawing a
 ShieldState currentShieldState{};
 // The last drawn shield state
 ShieldState lastDrawnShieldState{};
+// Should be set to true when the position of the shield changes, or it takes a hit
 bool shieldNeedsRedraw = true;
+
+// Should only be set to true when player receives a hit
+bool playerNeedsRedraw = true;
 
 Direction lastJoystickDirection = Direction::None;
 
@@ -408,6 +412,7 @@ void onPlayerHit(const Bullet& bullet, uint8_t bulletIndex) {
       setNewScore(currentScore + 1);
       PlayerHitNoDamageSound();
     }
+    playerNeedsRedraw = true;
     deletedBullets.PushBack(bullet);
     bullets.DeleteUnsafe(bulletIndex);
 }
@@ -422,6 +427,7 @@ void onShieldHit(const Bullet& bullet, uint8_t bulletIndex) {
       setNewScore(currentScore + 1);
       PlayBlockSound();
     }
+    shieldNeedsRedraw = true;
     deletedBullets.PushBack(bullet);
     bullets.DeleteUnsafe(bulletIndex);
 }
@@ -714,11 +720,16 @@ void InitIngameScene() {
   // Render play area once
   playArea();
   // Reset generic gamestate variables
+  noInterrupts();
   speedMultiplier = 1;
+  interrupts();
   currentScore = 0;
   healthHasChanged = true; // start true so it will render it at the start
   scoreHasChanged = true;
+  playerNeedsRedraw = true;
+  shieldNeedsRedraw = true;
   currentShieldState = {};
+  lastDrawnShieldState = {};
   lastJoystickDirection = Direction::None;
   bullets.Clear();
   deletedBullets.Clear();
@@ -847,7 +858,10 @@ void drawSpritesToScreen() {
   }
   
   // Draw the player
-  drawSprite(heartDrawPosX, heartDrawPosY, heart);
+  if(playerNeedsRedraw) {
+    playerNeedsRedraw = false;
+    drawSprite(heartDrawPosX, heartDrawPosY, heart);
+  }
 }
 
 void updateBulletPosition(Bullet& bullet) {
